@@ -2,7 +2,17 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
+    <script>
+  var password = "P63";
+  var response = prompt("This site is private. Please enter the password:");
+
+  if (response !== password) {
+    alert("Incorrect password.");
+    window.stop();
+    document.documentElement.innerHTML = "";
+    window.location.replace("https://www.google.com");
+  }
+</script>    <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Quantum Signal</title>
     <script>
