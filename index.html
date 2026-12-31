@@ -2,17 +2,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <script>
-  var password = "P63";
-  var response = prompt("This site is private. Please enter the password:");
-
-  if (response !== password) {
-    alert("Incorrect password.");
-    window.stop();
-    document.documentElement.innerHTML = "";
-    window.location.replace("https://www.google.com");
-  }
-</script>    <meta charset="UTF-8">
+    <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Quantum Signal</title>
     <script>
@@ -2786,8 +2776,39 @@
                             </div>
                         </div>
                         <p id="muniValuationText" class="text-gray-300 text-sm leading-relaxed mb-4">--</p>
-                        <div class="relative h-64">
+                        <div class="relative h-64 mb-6">
                             <canvas id="muniRelativeChart"></canvas>
+                        </div>
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+                            <div class="bg-gray-800 rounded-lg p-4 border border-gray-700/50">
+                                <div class="text-gray-400 text-xs uppercase mb-2">MUB yield / 10-year</div>
+                                <div id="muniYieldRatioNow" class="text-2xl font-bold text-white">--</div>
+                                <div id="muniYieldRatioNote" class="text-xs text-gray-500 mt-1">Trailing MUB yield divided by the 10-year Treasury</div>
+                            </div>
+                            <div class="bg-gray-800 rounded-lg p-4 border border-gray-700/50">
+                                <div class="text-gray-400 text-xs uppercase mb-2">Yield-ratio average</div>
+                                <div id="muniYieldRatioAvg" class="text-2xl font-bold text-white">--</div>
+                                <div id="muniYieldRatioAvgNote" class="text-xs text-gray-500 mt-1">Average of the loaded history</div>
+                            </div>
+                            <div class="bg-gray-800 rounded-lg p-4 border border-gray-700/50">
+                                <div class="text-gray-400 text-xs uppercase mb-2">MUB / IEF</div>
+                                <div id="muniPriceRatioNow" class="text-2xl font-bold text-white">--</div>
+                                <div class="text-xs text-gray-500 mt-1">MUB price divided by the 7-10 year Treasury ETF</div>
+                            </div>
+                            <div class="bg-gray-800 rounded-lg p-4 border border-gray-700/50">
+                                <div class="text-gray-400 text-xs uppercase mb-2">Price-ratio average</div>
+                                <div id="muniPriceRatioAvg" class="text-2xl font-bold text-white">--</div>
+                                <div id="muniPriceRatioAvgNote" class="text-xs text-gray-500 mt-1">Average of the loaded history</div>
+                            </div>
+                        </div>
+                        <p id="muniRatioText" class="text-gray-300 text-sm leading-relaxed mb-4">--</p>
+                        <div class="text-gray-400 text-xs uppercase tracking-widest mb-2 font-bold">MUB yield / 10-year Treasury</div>
+                        <div class="relative h-64 mb-6">
+                            <canvas id="muniYieldRatioChart"></canvas>
+                        </div>
+                        <div class="text-gray-400 text-xs uppercase tracking-widest mb-2 font-bold">MUB price / IEF</div>
+                        <div class="relative h-64">
+                            <canvas id="muniPriceRatioChart"></canvas>
                         </div>
                     </div>
 
@@ -2816,6 +2837,7 @@
                             </div>
                         </div>
                         <p id="muniTrendText" class="text-gray-300 text-sm leading-relaxed mb-4">--</p>
+                        <div class="text-gray-400 text-xs uppercase tracking-widest mb-2 font-bold">Cumulative price return</div>
                         <div class="relative h-64 mb-4">
                             <canvas id="muniPriceChart"></canvas>
                         </div>
@@ -5022,7 +5044,7 @@
                 <p class="text-gray-100 text-xs leading-relaxed">
                     <span class="text-gray-100 text-xs">This tab reads the tax-exempt market from liquid ETFs and free official series. MUB stands in for national investment-grade munis, HYD for high-yield munis, SHM and SUB for short duration, and IEF for 7-10 year Treasuries. Trailing yield is the last 12 months of MUB distributions divided by price, when those distributions are available. Taxable-equivalent yield divides that yield by one minus the assumed federal tax rate.</span>
                     <br><br>
-                    <span class="text-gray-100 text-xs">Trend uses price versus the 200-day average and recent returns. Credit is HYD versus MUB. Duration is MUB versus SHM. Relative value compares the muni ETF with intermediate Treasuries and with the ICE BofA investment-grade corporate yield. Supply and demand use municipal securities outstanding and household holdings from the Fed financial accounts.</span>
+                    <span class="text-gray-100 text-xs">Trend uses price versus the 200-day average and recent returns. Credit is HYD versus MUB. Duration is MUB versus SHM. The trend chart rebases MUB, HYD, and SHM to cumulative price return from the same start date, so the three funds can be compared on one scale. Relative value compares the muni ETF with intermediate Treasuries and with the ICE BofA investment-grade corporate yield. The historical charts plot MUB trailing yield divided by the 10-year Treasury yield, and MUB price divided by IEF. A higher yield ratio means munis are cheaper versus Treasuries. Supply and demand use municipal securities outstanding and household holdings from the Fed financial accounts.</span>
                     <br><br>
                     <span class="text-gray-100 text-xs">The Bond Buyer 20-bond index on FRED stopped in 2016, and current AAA municipal curves are viewable on MSRB EMMA but are not offered here as a free automated feed. ETF prices and trailing yields are the live proxies. The assessment is not investment advice.</span>
                 </p>

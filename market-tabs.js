@@ -153,6 +153,33 @@ function mtAlign(seriesA, seriesB) {
     return { labels, a, b };
 }
 
+function mtMean(series) {
+    const vals = mtValues(series);
+    if (!vals.length) return null;
+    return vals.reduce((sum, value) => sum + value, 0) / vals.length;
+}
+
+function mtRatioAsOf(numer, denom, scale = 1) {
+    const out = [];
+    (numer || []).forEach(row => {
+        const other = mtFindOnOrBefore(denom, row.date);
+        if (!other || !mtNum(other.value) || !other.value || !mtNum(row.value)) return;
+        out.push({ date: row.date, value: (Number(row.value) / Number(other.value)) * scale });
+    });
+    return out;
+}
+
+function mtPriceRatio(seriesA, seriesB) {
+    const aligned = mtAlign(seriesA, seriesB);
+    const out = [];
+    aligned.labels.forEach((date, i) => {
+        if (!mtNum(aligned.a[i]) || !mtNum(aligned.b[i]) || !aligned.b[i]) return;
+        out.push({ date, value: aligned.a[i] / aligned.b[i] });
+    });
+    if (out.length) return out;
+    return mtRatioAsOf(seriesA, seriesB, 1);
+}
+
 function mtToneClass(tone) {
     if (tone === 'good') return 'text-green-400';
     if (tone === 'bad') return 'text-red-400';
@@ -175,6 +202,13 @@ function mtFillList(id, items) {
         return;
     }
     el.innerHTML = items.map(item => `<li>${item}</li>`).join('');
+}
+
+function mtClearChart(canvasId) {
+    const canvas = mtEl(canvasId);
+    if (!canvas || typeof Chart === 'undefined') return;
+    const existing = Chart.getChart(canvas);
+    if (existing) existing.destroy();
 }
 
 function mtChart(canvasId, labels, datasets) {
@@ -306,8 +340,8 @@ function mtYahooSeries(payload) {
     return { prices, dividends };
 }
 
-async function mtFetchYahoo(symbol) {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=5y&events=div`;
+async function mtFetchYahoo(symbol, range = '5y') {
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=${encodeURIComponent(range)}&events=div`;
     const data = await mtFetchJson(url);
     const parsed = mtYahooSeries(data);
     if (!parsed.prices.length) throw new Error('No Yahoo prices for ' + symbol);
@@ -323,7 +357,7 @@ function mtTwelvePayloadToSeries(payload) {
         .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-async function mtFetchTwelveBatch(symbols, apiKey, onProgress) {
+async function mtFetchTwelveBatch(symbols, apiKey, onProgress, outputsize = 1300) {
     const seriesBySymbol = {};
     const pending = symbols.slice();
     let creditsLeft = 8;
@@ -344,7 +378,7 @@ async function mtFetchTwelveBatch(symbols, apiKey, onProgress) {
         }
         const batch = pending.splice(0, Math.min(creditsLeft, pending.length, 8));
         if (onProgress) onProgress(`Fetching ETF prices… ${symbols.length - pending.length} of ${symbols.length}`);
-        const url = `https://api.twelvedata.com/time_series?symbol=${batch.join(',')}&interval=1day&outputsize=1300&apikey=${encodeURIComponent(apiKey)}`;
+        const url = `https://api.twelvedata.com/time_series?symbol=${batch.join(',')}&interval=1day&outputsize=${encodeURIComponent(outputsize)}&apikey=${encodeURIComponent(apiKey)}`;
         const response = await safeFetch(url);
         const headerLeft = response && response.headers ? Number(response.headers['api-credits-left']) : NaN;
         if (Number.isFinite(headerLeft)) creditsLeft = headerLeft;
@@ -363,13 +397,15 @@ async function mtFetchTwelveBatch(symbols, apiKey, onProgress) {
     return seriesBySymbol;
 }
 
-async function mtLoadPriceMap(symbols, onProgress) {
+async function mtLoadPriceMap(symbols, onProgress, options = {}) {
+    const range = options.range || '5y';
+    const outputsize = options.outputsize || (range === '5y' ? 1300 : 2600);
     const out = {};
     let yahooOk = true;
     for (const symbol of symbols) {
         try {
             if (onProgress) onProgress(`Fetching ${symbol} prices…`);
-            out[symbol] = await mtFetchYahoo(symbol);
+            out[symbol] = await mtFetchYahoo(symbol, range);
         } catch (e) {
             yahooOk = false;
             console.warn('Yahoo price fetch failed', symbol, e);
@@ -382,7 +418,7 @@ async function mtLoadPriceMap(symbols, onProgress) {
     if (!apiKey) return out;
     const missing = symbols.filter(symbol => !out[symbol] || !out[symbol].prices.length);
     if (!missing.length) return out;
-    const twelve = await mtFetchTwelveBatch(missing, apiKey, onProgress);
+    const twelve = await mtFetchTwelveBatch(missing, apiKey, onProgress, outputsize);
     missing.forEach(symbol => {
         out[symbol] = { prices: twelve[symbol] || [], dividends: (out[symbol] && out[symbol].dividends) || [] };
     });
@@ -398,6 +434,25 @@ function mtTrailingYield(prices, dividends) {
     if (!paid.length || !last.value) return null;
     const total = paid.reduce((sum, row) => sum + row.value, 0);
     return (total / last.value) * 100;
+}
+
+function mtTrailingYieldSeries(prices, dividends) {
+    if (!prices || !prices.length || !dividends || !dividends.length) return [];
+    const firstDivDate = dividends[0].date;
+    const out = [];
+    for (const row of prices) {
+        if (!mtNum(row.value) || !row.value) continue;
+        const start = new Date(row.date + 'T00:00:00');
+        start.setDate(start.getDate() - 365);
+        const startDate = start.toISOString().slice(0, 10);
+        if (startDate < firstDivDate) continue;
+        let total = 0;
+        for (const div of dividends) {
+            if (div.date > startDate && div.date <= row.date) total += div.value;
+        }
+        if (total > 0) out.push({ date: row.date, value: (total / row.value) * 100 });
+    }
+    return out;
 }
 
 function mtQuarterlyYoY(series) {
@@ -753,7 +808,7 @@ async function loadMuniData() {
         if (loadingText) loadingText.textContent = 'Loading municipal and Treasury ETFs…';
         const funds = await mtLoadPriceMap(['MUB', 'VTEB', 'HYD', 'SHM', 'SUB', 'IEF'], text => {
             if (loadingText) loadingText.textContent = text;
-        });
+        }, { range: '10y', outputsize: 2600 });
 
         const mub = funds.MUB ? funds.MUB.prices : [];
         const vteb = funds.VTEB ? funds.VTEB.prices : [];
@@ -845,7 +900,7 @@ async function loadMuniData() {
         mtSet('muniValuationText', mtNum(mubYield)
             ? `MUB's trailing yield of ${mtFmt(mubYield, 2, '%')} equals ${mtFmt(tey(0.24), 2, '%')} at a 24% federal rate, ${mtFmt(tey(0.32), 2, '%')} at 32%, and ${mtFmt(tey(0.37), 2, '%')} at 37%. The 10-year Treasury yields ${mtFmt(y10, 2, '%')} and investment-grade corporates yield ${mtFmt(ig, 2, '%')}. A higher muni-to-Treasury yield ratio means tax-exempt bonds are cheaper versus taxable bonds. This trailing ETF yield is a proxy, not the AAA 10-year scale.`
             : `Distribution history was not available on this refresh, so taxable-equivalent yield cannot be computed. Price versus IEF and the level of Treasury and corporate yields are the fallback valuation context.`);
-        mtSet('muniTrendText', `MUB is ${mtFmtSigned(vs200, 1, '%')} versus its 200-day average and ${mtFmtSigned(r3, 1, '%')} over 3 months. Versus intermediate Treasuries, MUB ${mtNum(vsIef) ? (vsIef >= 0 ? 'gained' : 'lost') : 'moved'} ${mtFmtSigned(vsIef, 1, '%')} over the same window. If MUB beats SHM, longer munis are leading; if SHM leads, the market is favoring the short end.`);
+        mtSet('muniTrendText', `MUB is ${mtFmtSigned(vs200, 1, '%')} versus its 200-day average and ${mtFmtSigned(r3, 1, '%')} over 3 months. Versus intermediate Treasuries, MUB moved ${mtFmtSigned(vsIef, 1, '%')} over the same window. The chart shows cumulative price return from the same start date. If HYD is above MUB, high-yield munis are leading investment-grade. If MUB is above SHM, longer munis are leading the short end.`);
         mtSet('muniSupplyText', `Municipal securities outstanding are ${mtMoneyBillionsFromMillions(outLast && outLast.value)}, ${mtFmtSigned(outYoY, 1, '%')} versus a year ago. Households and nonprofits hold ${mtMoneyBillionsFromMillions(hhLast && hhLast.value)}, ${mtFmtSigned(hhYoY, 1, '%')} versus a year ago. Rising household holdings with stable supply is a demand bid; falling holdings with rising supply is a harder tape.`);
 
         const support = [];
@@ -905,11 +960,85 @@ async function loadMuniData() {
             mtLine('IEF, rebased', iefRebased, '#f59e0b')
         ]);
 
-        const px = mtAlign(mtDownsample(mub.slice(-756)), hyd);
-        mtChart('muniPriceChart', px.labels, [
-            mtLine('MUB', px.a, '#60a5fa'),
-            mtLine('HYD', px.b, '#f87171')
-        ]);
+        const yieldSeries = mtTrailingYieldSeries(mub, funds.MUB && funds.MUB.dividends);
+        const yieldRatio = mtRatioAsOf(yieldSeries, dgs10, 100);
+        const priceRatio = mtPriceRatio(mub, ief);
+        const yieldRatioNow = mtLastValue(yieldRatio);
+        const priceRatioNow = mtLastValue(priceRatio);
+        const yieldRatioAvg = mtMean(yieldRatio);
+        const priceRatioAvg = mtMean(priceRatio);
+        const yieldRatioPct = mtPercentile(yieldRatio, yieldRatioNow);
+        const priceRatioPct = mtPercentile(priceRatio, priceRatioNow);
+
+        mtSet('muniYieldRatioNow', mtFmt(yieldRatioNow, 1, '%'));
+        mtSet('muniYieldRatioNote', mtNum(yieldRatioNow)
+            ? `Trailing MUB yield is ${mtFmt(yieldRatioNow, 1)}% of the 10-year Treasury`
+            : 'Needs MUB distribution history on this refresh');
+        mtSet('muniYieldRatioAvg', mtFmt(yieldRatioAvg, 1, '%'));
+        mtSet('muniYieldRatioAvgNote', mtNum(yieldRatioPct)
+            ? `Current reading is in the ${mtFmt(yieldRatioPct, 0)}th percentile`
+            : 'Average of the loaded history');
+        mtSet('muniPriceRatioNow', mtFmt(priceRatioNow, 3));
+        mtSet('muniPriceRatioAvg', mtFmt(priceRatioAvg, 3));
+        mtSet('muniPriceRatioAvgNote', mtNum(priceRatioPct)
+            ? `Current reading is in the ${mtFmt(priceRatioPct, 0)}th percentile`
+            : 'Average of the loaded history');
+        mtSet('muniRatioText', mtNum(yieldRatioNow)
+            ? `The top chart is MUB's trailing yield divided by the 10-year Treasury yield. A higher reading means tax-exempt bonds are cheaper versus Treasuries. The ratio spiked in 2020 because Treasury yields collapsed while MUB's trailing yield stayed higher. The lower chart is MUB's price divided by IEF, the 7-10 year Treasury ETF. A rising price ratio means munis are gaining on intermediate Treasuries.`
+            : `Distribution history was not available, so the muni-to-Treasury yield ratio cannot be plotted. The price-ratio chart still shows MUB divided by IEF, the 7-10 year Treasury ETF.`);
+
+        const yieldRatioChart = mtDownsample(yieldRatio);
+        if (yieldRatioChart.length) {
+            const yieldAvgLine = yieldRatioChart.map(() => yieldRatioAvg);
+            mtChart('muniYieldRatioChart', yieldRatioChart.map(row => row.date), [
+                mtLine('MUB yield / 10-year Treasury (%)', yieldRatioChart.map(row => row.value), '#60a5fa', true),
+                mtLine('Average', yieldAvgLine, '#9ca3af')
+            ]);
+        } else {
+            mtClearChart('muniYieldRatioChart');
+        }
+        const priceRatioChart = mtDownsample(priceRatio);
+        if (priceRatioChart.length) {
+            const priceAvgLine = priceRatioChart.map(() => priceRatioAvg);
+            mtChart('muniPriceRatioChart', priceRatioChart.map(row => row.date), [
+                mtLine('MUB / IEF', priceRatioChart.map(row => row.value), '#34d399', true),
+                mtLine('Average', priceAvgLine, '#9ca3af')
+            ]);
+        } else {
+            mtClearChart('muniPriceRatioChart');
+        }
+
+        const trendWindow = mtDownsample(mub.slice(-756));
+        const trendLabels = [];
+        const mubRet = [];
+        const hydRet = [];
+        const shmRet = [];
+        let mub0 = null;
+        let hyd0 = null;
+        let shm0 = null;
+        trendWindow.forEach(row => {
+            const hydObs = mtFindOnOrBefore(hyd, row.date);
+            const shmObs = mtFindOnOrBefore(shm, row.date);
+            if (!hydObs || !shmObs || !row.value || !hydObs.value || !shmObs.value) return;
+            if (mub0 == null) {
+                mub0 = row.value;
+                hyd0 = hydObs.value;
+                shm0 = shmObs.value;
+            }
+            trendLabels.push(row.date);
+            mubRet.push(((row.value / mub0) - 1) * 100);
+            hydRet.push(((hydObs.value / hyd0) - 1) * 100);
+            shmRet.push(((shmObs.value / shm0) - 1) * 100);
+        });
+        if (trendLabels.length) {
+            mtChart('muniPriceChart', trendLabels, [
+                mtLine('MUB return (%)', mubRet, '#60a5fa'),
+                mtLine('HYD return (%)', hydRet, '#f87171'),
+                mtLine('SHM return (%)', shmRet, '#f59e0b')
+            ]);
+        } else {
+            mtClearChart('muniPriceChart');
+        }
 
         const supply = mtDownsample(outstanding, 80);
         const hhAligned = mtAlign(supply, households);
